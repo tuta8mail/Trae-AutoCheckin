@@ -1,6 +1,6 @@
 # Trae AutoCheckin
 
-**Daily Trae check-in, device-aware retry, credit monitoring, and multi-account reporting with zero Python dependencies.**
+**Daily Trae check-in with per-run device IDs, credit monitoring, and multi-account reporting with zero Python dependencies.**
 
 [简体中文](../README.md) | [English](README.en.md) | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Português (BR)](README.pt-BR.md)
 
@@ -18,10 +18,12 @@
 
 ## Included scripts
 
-- `trae_checkin.py`: check-in workflow with token refresh and device rotation.
+- `trae_checkin.py`: check-in workflow with token refresh and a fresh 16-digit check-in device ID per run.
 - `trae_credit_monitor.py`: read-only credit balance and usage report.
 - `trae_get_token.py`: extract client credentials and export device information.
 - `trae_sms_login.py`: browser-based OAuth login flow.
+
+Login and token refresh keep the account-bound device proof. The temporary check-in device ID is reused only for that run's status, claim, and verification calls.
 
 ## Quick start
 
@@ -58,7 +60,7 @@ Fork the repository, enable Actions, and configure these Secrets:
 - `TRAE_DEVICE_ID`
 - `TRAE_MACHINE_ID`
 - `TRAE_CACHE_KEY`
-- Optional: `QYWX_TOKEN` or a supported PushPlus variable
+- Optional: `QYWX_TOKEN`, a supported PushPlus variable, or `TG_BOT_TOKEN` + `TG_CHAT_ID`
 
 The workflow encrypts rotated token state before writing it to Actions Cache. Do not run Qinglong and Actions for the same account at the same time.
 
@@ -74,6 +76,9 @@ The workflow encrypts rotated token state before writing it to Actions Cache. Do
 | `TRAE_MACHINE_ID` | Device machine identifier |
 | `TRAE_CACHE_KEY` | Encryption key for Actions state cache |
 | `QYWX_TOKEN` | Optional WeCom bot webhook key |
+| `PLUSPLUS_TOKEN` | Optional PushPlus token (`PLUSHPLUS_TOKEN` / `PUSHPLUS_TOKEN` also work) |
+| `TG_BOT_TOKEN` | Optional Telegram Bot token from `@BotFather` |
+| `TG_CHAT_ID` | Optional Telegram chat ID; required together with `TG_BOT_TOKEN` |
 
 ## Security
 
