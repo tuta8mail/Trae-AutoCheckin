@@ -20,7 +20,7 @@ jobs:
     env:
       TRAE_CACHE_KEY: ${{ secrets.TRAE_CACHE_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Check cache encryption key
         if: ${{ env.TRAE_CACHE_KEY == '' }}
@@ -28,12 +28,12 @@ jobs:
           echo "::error::缺少 TRAE_CACHE_KEY。请先添加一个随机长字符串 Secret，用于加密轮换后的 token 缓存。"
           exit 1
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
 
       - name: Restore encrypted state
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: .trae-cache/state.enc
           key: trae-state-v1-${{ github.run_id }}
@@ -103,7 +103,7 @@ jobs:
 
       - name: Save encrypted state
         if: ${{ always() && env.TRAE_CACHE_KEY != '' && hashFiles('.trae-cache/state.enc') != '' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: .trae-cache/state.enc
           key: trae-state-v1-${{ github.run_id }}
