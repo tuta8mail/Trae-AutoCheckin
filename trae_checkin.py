@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Trae AutoCheckin · Trae 每日自动签到（抗 9074 限流版）
+Trae AutoCheckin · Trae 每日自动签到
 ────────────────────────────────────────────────────────────
 一个零依赖的 Trae 积分签到脚本：缓存 token、自动续期、多账号轮签、
-当日去重、限流熔断，签到结果推送到企业微信 / PushPlus / Telegram。
+当日去重，签到结果推送到企业微信 / PushPlus / Telegram。
 
 ✨ 特性
   • 零依赖     仅用 Python 标准库，无需 pip 安装（解密桌面端凭据时才需 cryptography）
@@ -15,21 +15,16 @@ Trae AutoCheckin · Trae 每日自动签到（抗 9074 限流版）
   • 设备分离   登录 / 续期继续使用客户端真实设备证明；签到每轮生成新的 16 位数字设备号
   • 一轮全签   默认每轮把所有未签账号全签掉，签到、领取、回查复用本轮临时设备号
   • 抗 9074    签到请求体为 `{}`，每轮新设备号避免长期复用同一设备指纹
-  • 失败让路   本轮没签成的交给下一轮 cron 补签，不硬轰、不拖其它账号下水
+  • 失败让路   本轮没签成的交给下一轮 cron 补签
   • 积分余额   签到后用 entitlement 接口查真实余额，推送里直接给数字
   • 多路推送   企业微信群机器人 / PushPlus / Telegram，多账号结果一目了然
 
-🛡 抗 9074 限流要点
-  • 强制直连，不走系统代理 / Clash —— 多账号共用一个出口 IP 最容易触发限流
+🛡 请求要点
+  • 强制直连，不走系统代理 / Clash
   • 只发一个小写 x-device-id —— 同时发大小写两个头会被风控判为异常客户端
-  • 每账号每轮只发 1 次 claim —— 9074 是按时间窗口排队，当场连发反而延长惩罚窗口
-  • 不再连坐：某个账号 9074 只给自己记冷却，其余账号继续签
-    （想恢复旧行为一个被限就全体收工，设 TRAE_CIRCUIT=1）
+  • 每账号每轮只发 1 次 claim
   • 当日状态文件 .trae_checkin_state.json —— 已签成功的账号后续运行零请求
-  • HTTP 429/5xx 与 code=9074 同等对待；账号间真发过 claim 才错峰 12~25s
   • 续期带设备证明（纯标准库 ECDSA P-256 签名）：新版 ExchangeToken 缺了会报 20405
-  • 9074 仍按时间窗口限流处理：本轮不反复轰接口，按账号记冷却
-    （早窗 12 分钟 / 平时 55 分钟），冷却内零请求
   • 早窗(TRAE_PEAK_HOURS，默认 0 点)自动一轮全签，其余时段每小时轮 1 个
   • cron 建议 00:23 起跑（避开 00:00~00:10 整点高峰），启动后再随机抖 0~20s
   • 实测 00:00~00:10 是全天最高峰（整点所有人一起签），cron 别用 0 分；
@@ -46,10 +41,7 @@ Trae AutoCheckin · Trae 每日自动签到（抗 9074 限流版）
   TRAE_DEVICE_ID[_N]       登录 / 续期设备证明用的设备号（签到会另用每轮临时 16 位号）
   TRAE_BATCH               每轮签几个账号（可选，默认 all 一轮全签；设 1 按小时轮换）
   TRAE_JITTER              启动随机抖动（可选，默认开；设 0 关闭 0~20s 错峰等待）
-  TRAE_COOLDOWN_MIN        平时 9074 冷却分钟数（可选，默认 55）
   TRAE_PEAK_HOURS          早窗小时（可选，默认 0；支持 0 / 0,23 / 0-1）
-  TRAE_PEAK_COOLDOWN_MIN   早窗内冷却分钟数（可选，默认 12）
-  TRAE_CIRCUIT             设 1 恢复旧熔断：一个账号 9074 就全体收工（默认关）
   TRAE_VERIFY_CLAIM        领取后同设备号回查确认（可选，默认开；设 0 关闭）
   TRAE_DEVICE_BRAND        设备品牌请求头（可选，默认不发，对应桌面端 device_model）
   TRAE_DEVICE_KEY_PEM      设备 ECDSA 私钥（新版续期必需，--export-keys 导出）
@@ -77,8 +69,8 @@ Trae AutoCheckin · Trae 每日自动签到（抗 9074 限流版）
   1. 脚本放入 /ql/data/scripts/，环境变量填好 TRAE_ACCOUNTS 与 QYWX_TOKEN
   2. 定时任务：python /ql/data/scripts/trae_checkin.py
      早窗主力：  23 0 * * *     ← 实测 00:15~00:45 连续签成，早窗自动一轮全签
-     其余补签：  7,37 * * * *   ← 冷却 12 分钟到点就补，签成了就不再请求
-  3. 想一轮全签（多账号少、能接受慢一点）设 TRAE_BATCH=all，靠熔断+错峰兜底；
+     其余补签：  7,37 * * * *   ← 签成了就不再请求
+  3. 想一轮全签（多账号少、能接受慢一点）设 TRAE_BATCH=all，靠错峰兜底；
      积分查询另用 trae_credit_monitor.py
 
 🎛 运行模式
@@ -92,7 +84,7 @@ Trae AutoCheckin · Trae 每日自动签到（抗 9074 限流版）
   • 每个账号每轮生成独立临时设备号；登录和续期仍使用真实设备证明。
   • refreshToken 是轮换链：每次续期都会产生新值，脚本会写回缓存与账号文件，
     请勿在多处同时使用同一账号，否则会互相使对方 token 失效。
-  • 只有"refreshToken 也续期失败"才算硬失败；限流等软失败会照常推送结果。
+  • 只有"refreshToken 也续期失败"才算硬失败。
 ────────────────────────────────────────────────────────────
 """
 
@@ -179,11 +171,8 @@ def _apply_trae_config():
         for key, env in (('only', 'TRAE_ONLY'),
                          ('batch', 'TRAE_BATCH'),
                          ('peakHours', 'TRAE_PEAK_HOURS'),
-                         ('cooldownMin', 'TRAE_COOLDOWN_MIN'),
-                         ('peakCooldownMin', 'TRAE_PEAK_COOLDOWN_MIN'),
                          ('jitter', 'TRAE_JITTER'),
-                         ('verifyClaim', 'TRAE_VERIFY_CLAIM'),
-                         ('circuit', 'TRAE_CIRCUIT')):
+                         ('verifyClaim', 'TRAE_VERIFY_CLAIM')):
             put(env, sch.get(key))
 
     # 账号：重新序列化成旧版 TRAE_ACCOUNTS JSON 数组（字段名已兼容，直接透传）。
@@ -228,8 +217,6 @@ EP_EXCHANGE = OAuthHost + '/cloudide/api/v3/trae/oauth/ExchangeToken'
 EP_EXCHANGE_PROOF = UgHost + '/trae/api/v3/oauth/ExchangeToken'   # 新版：必须带设备证明
 EP_ENTITLE = UgHost + '/trae/api/v2/pay/user_current_entitlement_list'
 AUTH_FAIL_CODES = (1001, 1002, 401, 403)    # 未认证 / token 失效 / 鉴权类 HTTP
-RATE_HTTP_CODES = (429, 500, 502, 503, 504)
-RATE_CODE = 9074                            # 参与用户太多（排队限流，可重试）
 REQ_BODY = '{}'
 # 9004 / 9095 都表示「本设备今日已签到」，不是失败。
 ALREADY_CODES = (9004, 9095)
@@ -474,17 +461,15 @@ def today_str():
 
 
 def load_state():
-    """返回 {'date': 'YYYY-MM-DD', 'done': {key: {...}}, 'cooldown': {key: 'YYYY-MM-DD HH:MM'}}。
-    跨天自动清空。"""
+    """返回 {'date': 'YYYY-MM-DD', 'done': {key: {...}}}。跨天自动清空。"""
     try:
         with open(STATE_FILE, 'r', encoding='utf-8') as fh:
             st = json.load(fh)
     except Exception:
         st = {}
     if st.get('date') != today_str():
-        st = {'date': today_str(), 'done': {}, 'cooldown': {}}
+        st = {'date': today_str(), 'done': {}}
     st.setdefault('done', {})
-    st.setdefault('cooldown', {})
     return st
 
 
@@ -496,38 +481,6 @@ def mark_done(key, info):
             json.dump(st, fh, ensure_ascii=False, indent=2)
     except Exception as e:
         print('⚠️  [状态] 写入失败:', e)
-
-
-def cooldown_minutes():
-    """9074 后冷却多久：早窗短冷却（默认 12 分钟），平时长冷却（默认 55 分钟）。"""
-    env = 'TRAE_PEAK_COOLDOWN_MIN' if in_peak_hour() else 'TRAE_COOLDOWN_MIN'
-    try:
-        return max(1, int(os.getenv(env, str(PEAK_COOLDOWN_MIN if in_peak_hour() else COOLDOWN_MIN))))
-    except Exception:
-        return PEAK_COOLDOWN_MIN if in_peak_hour() else COOLDOWN_MIN
-
-
-def set_cooldown(key, minutes):
-    """9074 后给该账号记一个冷却时间：短时间反复戳只会延长限流窗口，
-    冷却到点后下一轮会用新的临时设备号补签。"""
-    st = load_state()
-    st['cooldown'][str(key)] = time.strftime('%Y-%m-%d %H:%M', time.localtime(time.time() + minutes * 60))
-    try:
-        with open(STATE_FILE, 'w', encoding='utf-8') as fh:
-            json.dump(st, fh, ensure_ascii=False, indent=2)
-    except Exception as e:
-        print('⚠️  [冷却] 写入失败: %s' % e)
-
-
-def cooldown_left(key, state=None):
-    """返回该账号还剩多少秒冷却；没在冷却返回 0。"""
-    st = state if state is not None else load_state()
-    until = (st.get('cooldown') or {}).get(str(key)) or ''
-    try:
-        ts = time.mktime(time.strptime(until, '%Y-%m-%d %H:%M'))
-    except Exception:
-        return 0
-    return max(0, int(ts - time.time()))
 
 
 def _acct_key(acc):
@@ -1027,12 +980,11 @@ def in_peak_hour(now=None):
 
 
 def pick_batch(pending):
-    """每轮默认只签 1 个账号，按北京时间小时轮换 —— 9074 是服务端按出口 IP 的
-    排队限流，一轮只打一个号最稳；配上每小时一跑，全天自然把每个号都轮一遍。
-    TRAE_BATCH=all 一轮全签（靠账号间错峰 + 熔断兜底），TRAE_BATCH=2 一轮签 2 个。"""
+    """默认一轮全签；TRAE_BATCH=N 每轮只签 N 个账号，按北京时间小时轮换，
+    配上每小时一跑，全天自然把每个号都轮一遍。"""
     raw = os.getenv('TRAE_BATCH', '').strip().lower()
     if raw in ('all', '0', ''):
-        return pending          # 默认一轮全签，9074 由下一轮新临时设备号补签
+        return pending
     if pending and in_peak_hour():
         return pending        # 早窗容量最松，一轮把剩下的全签掉（账号间照常错峰）
     try:
@@ -1235,13 +1187,8 @@ def claim(token, device_id):
     return status, body.get('code', -1), body.get('message') or text[:120], points
 
 
-def is_rate(code, status):
-    return code == RATE_CODE or status in RATE_HTTP_CODES
-
-
 def claim_with_retry(acc, cache, device_id=None):
-    """每账号本轮只发一次 claim；仅鉴权失败时允许刷新 token 后重发一次。
-    9074 立即收工，由下一轮新的临时设备号补签。"""
+    """每账号本轮只发一次 claim；仅鉴权失败时允许刷新 token 后重发一次。"""
     status, code, msg, points = claim(
         acc['accessToken'], device_id or acc.get('deviceId'))
     if code == 0:
@@ -1259,8 +1206,6 @@ def claim_with_retry(acc, cache, device_id=None):
             return True, code, msg, points
         if code in ALREADY_CODES:
             return False, code, msg, None
-    if is_rate(code, status):
-        print('⏳ [限流] 本轮放弃，等下轮 cron 自动补签')
     return False, code, msg, None
 
 
@@ -1427,7 +1372,7 @@ def checkin_account(acc, cache):
         print('⏳ [结果] 状态不可用，跳过 claim')
         return result
     # 服务端明确 enable=false 且鉴权正常 → 该账号确实没开放签到，
-    # 继续发 claim 只会白烧限流额度并拖累其它账号，直接判定未开放。
+    # 继续发 claim 没有意义，直接判定未开放。
     if enable is False:
         result['icon'] = '🚫'
         result['status'] = '未开放'
@@ -1438,8 +1383,6 @@ def checkin_account(acc, cache):
 
     result['_claimed'] = True          # 只有真正发过 claim 才需要账号间错峰
     ok, code, msg, gained = claim_with_retry(acc, cache, checkin_device_id)
-    if code == RATE_CODE:
-        set_cooldown(_acct_key(acc), cooldown_minutes())
     if ok:
         # claim 的 code=0 可能是假成功：当日已签过的账号对任何 device_id 都回 0
         # （上游实测）。所以「真领到」以**同一个 device_id 回查** checked_in 是否翻转
@@ -1455,7 +1398,6 @@ def checkin_account(acc, cache):
                 result['credits'] = credits if credits is not None else '-'
                 result['detail'] = ('领取接口返回成功，但同设备号回查未确认（已签=%s，查询码=%s）——'
                                     '本轮不判定签到成功，下轮自动重试') % (checked_after, code_after)
-                set_cooldown(_acct_key(acc), cooldown_minutes())
                 print('⏳ [结果] 未确认到账，转下轮')
                 return result
         pts = credits_summary(acc)
@@ -1476,11 +1418,6 @@ def checkin_account(acc, cache):
         result['credits'] = credits
         result['detail'] = '今日已签到(%s)' % code
         print('☑️  [结果] 今日已签到')
-    elif code == RATE_CODE:
-        result['icon'] = '⏳'
-        result['status'] = '待重试'
-        result['detail'] = '参与用户太多(9074)，本轮未签成，下轮 cron 自动补签'
-        print('⏳ [结果] %s' % result['detail'])
     else:
         result['icon'] = '❌'
         result['status'] = '失败'
@@ -1497,10 +1434,7 @@ def _fmt(v):
 
 
 # ══════════════════ 主流程 ══════════════════
-SOFT = ('待重试',)               # 限流类，冷却到点由 cron 补签，不算失败
 DEAD = ('未开放', '鉴权失败')      # 需要人工处理
-COOLDOWN_MIN = 55                # 平时 9074 冷却分钟数（实测 8 小时后仍未解除，一小时一试）
-PEAK_COOLDOWN_MIN = 12           # 早窗内的短冷却，好让下一轮还在窗口里补签
 GAP_MIN, GAP_MAX = 12, 25        # 实测 25s 间隔可让相邻账号连续签到成功
 
 
@@ -1521,22 +1455,14 @@ def main():
                             'detail': '今日已完成（%s），跳过请求' % rec.get('at', '-')})
             print('☑️  [%s] 今日已签到，跳过' % (acc.get('_name') or acc.get('name') or key))
         else:
-            left = cooldown_left(key)
-            if left > 0:
-                print('⏳ [冷却] %s 9074 冷却中，还剩 %d 分钟，本轮跳过'
-                      % (acc.get('_name') or acc.get('name') or key, (left + 59) // 60))
-            else:
-                pending.append(acc)
+            pending.append(acc)
     if not pending:
-        if any(cooldown_left(_acct_key(a)) > 0 for a in accounts):
-            print('⏳ 全部待签账号都在冷却中，等冷却到点由 cron 补签')
-        else:
-            print('✅ 全部账号今日均已完成，无需请求接口')
+        print('✅ 全部账号今日均已完成，无需请求接口')
 
     batch = pick_batch(pending)
     if len(batch) < len(pending):
         names = '、'.join(a.get('_name') or a.get('name') or _acct_key(a) for a in batch)
-        print('🎚  [轮签] 本轮只签 %s（其余交给后续 cron，避开整点排队限流）' % names)
+        print('🎚  [轮签] 本轮只签 %s（其余交给后续 cron）' % names)
     if batch and os.getenv('TRAE_JITTER', '1').strip() != '0':
         wait = random.randint(0, 20)
         print('🎲 [错峰] 随机等待 %d 秒再请求…' % wait)
@@ -1552,18 +1478,6 @@ def main():
             time.sleep(gap)
         try:
             r = checkin_account(acc, cache)
-            if r['status'] == '待重试':
-                # 实测 9074 是按账号/时间片的容量门，与出口 IP 无关，
-                # 所以不再"连坐"：失败的记冷却，后面的账号继续签。
-                # 想恢复旧行为（一个被限就全体收工）设 TRAE_CIRCUIT=1。
-                results.append(r)
-                if os.getenv('TRAE_CIRCUIT', '0').strip() == '1':
-                    rest = len(batch) - idx - 1
-                    if rest > 0:
-                        print('⏭  [熔断] 命中限流，跳过剩余 %d 个账号，等下一轮 cron' % rest)
-                    break
-                prev_claimed = True     # 刚发过 claim，下一个账号照常错峰
-                continue
             if r['status'] in ('签到成功', '已签到'):
                 mark_done(_acct_key(acc), {'status': r['status'], 'credits': r.get('credits'),
                                            'at': bj()})
@@ -1576,15 +1490,14 @@ def main():
 
     ok_n = sum(1 for r in results if r['status'] == '签到成功')
     already_n = sum(1 for r in results if r['status'] == '已签到')
-    soft_n = sum(1 for r in results if r['status'] in SOFT)
     dead_n = sum(1 for r in results if r['status'] in DEAD)
-    fail_n = len(results) - ok_n - already_n - soft_n - dead_n
+    fail_n = len(results) - ok_n - already_n - dead_n
 
-    log_box(['✅ 成功 %d  ☑️ 已签 %d  ⏳ 待重试 %d  ❌ 失败 %d' % (ok_n, already_n, soft_n, fail_n + dead_n),
+    log_box(['✅ 成功 %d  ☑️ 已签 %d  ❌ 失败 %d' % (ok_n, already_n, fail_n),
              '🕒 结束时间: %s' % bj()], '🏁 Trae SOLO 签到完成')
 
     out = ['🕒 时间：%s' % bj(),
-           '✅ 成功 %d  ☑️ 已签 %d  ⏳ 待重试 %d  ❌ 失败 %d' % (ok_n, already_n, soft_n, fail_n + dead_n)]
+           '✅ 成功 %d  ☑️ 已签 %d  ❌ 失败 %d' % (ok_n, already_n, fail_n)]
     for r in results:
         out.append('%s %s(%s): %s | %s' % (r['icon'], r['name'], r['uid'], r['status'], r['detail']))
     # 逐账号明细也打到终端：只看汇总框时「失败 1」看不出原因，排障必须先能看到它
