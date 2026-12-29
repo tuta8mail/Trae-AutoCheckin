@@ -3,7 +3,7 @@ name: Trae AutoCheckin Daily
 on:
   # fork 后需手动在 Actions 页面启用本工作流（fork 仓库 schedule 默认禁用）
   schedule:
-    - cron: '8 0/2 * * *' 
+    - cron: '18 0,2,4,6,8,10,12,14,16,18,20,22 * * *' 
   workflow_dispatch:
     inputs:
       force_keepalive:
@@ -51,7 +51,7 @@ jobs:
       #     [ -f requirements.txt ] && pip install -r requirements.txt || true
 
       - name: Restore encrypted state
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: .trae-cache/state.enc
           key: ${{ env.STATE_CACHE_PREFIX }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -144,7 +144,7 @@ jobs:
         # key 带 run_attempt，重跑不再撞 “cache already exists”
         if: ${{ !cancelled() && env.TRAE_CACHE_KEY != '' && hashFiles('.trae-cache/state.enc') != '' }}
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: .trae-cache/state.enc
           key: ${{ env.STATE_CACHE_PREFIX }}-${{ github.run_id }}-${{ github.run_attempt }}
